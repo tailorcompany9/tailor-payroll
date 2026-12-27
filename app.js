@@ -322,9 +322,129 @@ function pgEmployees(){
   $('#main').innerHTML=`
   <div class="toolbar"><input type="search" placeholder="ابحث بالاسم أو القسم أو الوظيفة…" value="${esc(search)}" oninput="search=this.value;updateEmpRows()">
   <select onchange="deptFilter=this.value;updateEmpRows()"><option value="">كل الأقسام</option>${depts.map(d=>`<option ${deptFilter===d?'selected':''}>${esc(d)}</option>`).join('')}</select>
-  <button class="act" onclick="empForm()">➕ موظف جديد</button><span id="empCount">${empList().length} موظف</span></div>
+  <button class="act" onclick="empForm()">➕ موظف جديد</button><button class="ghost" onclick="document.querySelector('#empImportFile').click()">📥 استيراد إكسيل</button><input id="empImportFile" type="file" accept=".xlsx,.csv" style="display:none" onchange="importEmployeesFile(this)"><span id="empCount">${empList().length} موظف</span></div>
   <div class="tblwrap"><table><thead><tr><th>#</th><th>اسم الموظف</th><th>القسم</th><th>الوظيفة</th><th>نوع الأجر</th><th>الراتب الثابت</th><th>قطعة 1</th><th>قطعة 2</th><th>البنك</th><th>التأمين</th><th></th></tr></thead>
   <tbody id="empRows">${empRows()}</tbody></table></div>`;
+}
+/* ---------- استيراد بيانات الموظفين من شيت إكسيل ----------
+   يقرأ صفحة «بيانات الموظفين» لو موجودة، وإلا أول صفحة فيها عنوان
+   «اسم الموظف». معاينة قبل التنفيذ: الجديد يتضاف، والموجود بنفس
+   الاسم تتحدّث بياناته، ومفيش حاجة تتمسح. */
+const EMP_IMPORT_HEADERS={name:['اسم الموظف','الاسم','name'],dept:['القسم','dept','department'],job:['الوظيف','الوظيفة','الوظيفه','job'],type:['نوع الاجر','نوع الأجر','نوع اجر','type'],salary:['الراتب الثابت','الراتب','salary'],rate1:['قطعه 1','قطعة 1','قطعه1','العمولة','العموله','rate1'],rate2:['قطعه 2','قطعة 2','قطعه2','عمولة الموديل','عموله الموديل','rate2'],bank:['البنك','bank'],insurance:['التامين','التأمين','insurance']};
+function normHeader(s){return String(s??'').trim().toLowerCase().replace(/[ً-ٰٟ]/g,'').replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/\s+/g,' ')}
+function xmlDecode(s){return String(s??'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,n)=>String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi,(m,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&amp;/g,'&')}
+async function unzipEntries(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let eocd=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+  if(eocd<0)throw new Error('الملف مش إكسيل سليم');
+  const count=dv.getUint16(eocd+10,true);let off=dv.getUint32(eocd+16,true);const files={};
+  const dec=new TextDecoder();
+  for(let n=0;n<count;n++){
+    if(dv.getUint32(off,true)!==0x02014b50)break;
+    const method=dv.getUint16(off+10,true),csize=dv.getUint32(off+20,true);
+    const nlen=dv.getUint16(off+28,true),elen=dv.getUint16(off+30,true),clen=dv.getUint16(off+32,true);
+    const name=dec.decode(u8.subarray(off+46,off+46+nlen));
+    const lho=dv.getUint32(off+42,true);
+    const lnlen=dv.getUint16(lho+26,true),lelen=dv.getUint16(lho+28,true);
+    const data=u8.subarray(lho+30+lnlen+lelen,lho+30+lnlen+lelen+csize);
+    files[name]={method,data};off+=46+nlen+elen+clen;
+  }
+  return async name=>{
+    const f=files[name];if(!f)return null;
+    if(f.method===0)return dec.decode(f.data);
+    const stream=new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return await new Response(stream).text();
+  };
+}
+function sheetRows(xml,shared){
+  const rows=[];
+  for(const rm of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)){
+    const cells=[];
+    for(const cm of rm[1].matchAll(/<c\s+([^>]*)>([\s\S]*?)<\/c>|<c\s+([^>]*)\/>/g)){
+      const attrs=cm[1]||cm[3]||'',inner=cm[2]||'';
+      const ref=(attrs.match(/r="([A-Z]+)\d+"/)||[])[1];if(!ref)continue;
+      let col=0;for(const ch of ref)col=col*26+(ch.charCodeAt(0)-64);col--;
+      const t=(attrs.match(/t="([^"]+)"/)||[])[1];
+      let val='';
+      if(t==='inlineStr')val=[...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(m=>xmlDecode(m[1])).join('');
+      else{const vm=inner.match(/<v>([\s\S]*?)<\/v>/);if(vm)val=t==='s'?shared[+vm[1]]??'':xmlDecode(vm[1])}
+      cells[col]=val;
+    }
+    rows.push(cells);
+  }
+  return rows;
+}
+async function readXlsxSheets(file){
+  const get=await unzipEntries(await file.arrayBuffer());
+  const wb=await get('xl/workbook.xml');if(!wb)throw new Error('الملف مش إكسيل سليم');
+  const rels=await get('xl/_rels/workbook.xml.rels')||'';
+  const relMap={};for(const m of rels.matchAll(/<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g))relMap[m[1]]=m[2];
+  for(const m of rels.matchAll(/<Relationship[^>]*Target="([^"]+)"[^>]*Id="([^"]+)"/g))relMap[m[2]]=m[1];
+  let shared=[];
+  const ss=await get('xl/sharedStrings.xml');
+  if(ss)shared=[...ss.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(si=>[...si[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(m=>xmlDecode(m[1])).join(''));
+  const sheets=[];
+  for(const m of wb.matchAll(/<sheet[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)){
+    let target=relMap[m[2]]||'';target=target.replace(/^\//,'').replace(/^xl\//,'');
+    const xml=await get('xl/'+target);if(xml)sheets.push({name:xmlDecode(m[1]),rows:sheetRows(xml,shared)});
+  }
+  return sheets;
+}
+function employeesFromRows(rows){
+  const nameAliases=EMP_IMPORT_HEADERS.name.map(normHeader);
+  const hi=rows.findIndex(r=>r.some(c=>nameAliases.includes(normHeader(c))));
+  if(hi<0)return null;
+  const colOf={};
+  rows[hi].forEach((c,i)=>{const h=normHeader(c);for(const k of Object.keys(EMP_IMPORT_HEADERS))if(EMP_IMPORT_HEADERS[k].map(normHeader).includes(h)&&!(k in colOf))colOf[k]=i});
+  const num=v=>{const n=parseFloat(String(v??'').replace(/[,\s]/g,''));return isFinite(n)&&n>0?n:0};
+  const out=[];
+  for(const r of rows.slice(hi+1)){
+    const name=String(r[colOf.name]??'').trim();if(!name)continue;
+    const txt=v=>{const s=String(v??'').trim();return s==='0'?'':s};
+    out.push({name,dept:txt(r[colOf.dept]),job:txt(r[colOf.job]),type:txt(r[colOf.type]),
+      salary:num(r[colOf.salary]),rate1:num(r[colOf.rate1]),rate2:num(r[colOf.rate2]),bank:num(r[colOf.bank]),insurance:num(r[colOf.insurance])});
+  }
+  return out;
+}
+let pendingEmpImport=null;
+async function importEmployeesFile(input){
+  const file=input.files?.[0];input.value='';if(!file)return;
+  try{
+    let list=null;
+    if(/\.csv$/i.test(file.name)){
+      const text=await file.text();
+      list=employeesFromRows(text.split(/\r?\n/).map(l=>l.split(/[,;\t]/)));
+    }else{
+      const sheets=await readXlsxSheets(file);
+      const preferred=sheets.find(s=>normHeader(s.name)===normHeader('بيانات الموظفين'));
+      list=(preferred&&employeesFromRows(preferred.rows))||null;
+      if(!list)for(const s of sheets){list=employeesFromRows(s.rows);if(list)break}
+    }
+    if(!list||!list.length){alert('ما لقيتش بيانات موظفين في الملف. لازم يبقى فيه صفحة «بيانات الموظفين» أو عنوان «اسم الموظف».');return}
+    const existing=new Map(state.employees.map(e=>[e.name.trim(),e]));
+    const seen=new Set();let added=0,updated=0,dup=0;
+    for(const d of list){if(seen.has(d.name)){dup++;continue}seen.add(d.name);if(existing.has(d.name))updated++;else added++}
+    pendingEmpImport=list;
+    const dlg=$('#dlg');
+    dlg.innerHTML=`<h2 style="margin:0 0 10px">استيراد بيانات الموظفين</h2>
+    <p style="margin:0 0 12px;line-height:1.9">الملف فيه <b>${list.length}</b> موظف: <b>${added}</b> جديد هيتضاف، و<b>${updated}</b> موجود بنفس الاسم هتتحدّث بياناته (القسم والوظيفة ونوع الأجر والراتب والقطعة والبنك والتأمين).${dup?`<br>وفيه ${dup} اسم مكرر جوه الملف نفسه هيتاخد أول واحد بس.`:''}<br>مفيش أي موظف هيتمسح، والحركات والرواتب القديمة زي ما هي.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="act" type="button" onclick="applyEmpImport()">استيراد</button>
+    <button class="ghost" type="button" onclick="pendingEmpImport=null;document.querySelector('#dlg').close()">إلغاء</button></div>`;
+    dlg.showModal();
+  }catch(e){alert('تعذر قراءة الملف: '+e.message)}
+}
+function applyEmpImport(){
+  if(!pendingEmpImport)return;
+  const existing=new Map(state.employees.map(e=>[e.name.trim(),e]));
+  const seen=new Set();let added=0,updated=0;
+  for(const d of pendingEmpImport){
+    if(seen.has(d.name))continue;seen.add(d.name);
+    const e=existing.get(d.name);
+    if(e){Object.assign(e,d);logEdit(e.id,'تحديث بيانات الموظف من استيراد إكسيل');updated++}
+    else{const nid=Math.max(0,...state.employees.map(x=>x.id))+1;state.employees.push({id:nid,...d});logEdit(nid,'إضافة الموظف من استيراد إكسيل');added++}
+  }
+  pendingEmpImport=null;$('#dlg').close();save();pgEmployees();
+  toast(`اتستورد: ${added} جديد و${updated} اتحدّث ✓`);
 }
 function empForm(id){
   const e=id?state.employees.find(x=>x.id===id):{name:'',dept:'',job:'',type:'ثابت',salary:0,rate1:0,rate2:0,bank:0,insurance:20};
