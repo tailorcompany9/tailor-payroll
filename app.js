@@ -56,6 +56,7 @@ function payrollPush(){
   clearTimeout(payrollPushT);
   payrollPushT=setTimeout(async()=>{
     try{const r=await fetch(PAYROLL_API+'/api/payroll/state',{method:'PUT',headers:{'content-type':'application/json',...payrollAuthHeaders()},body:JSON.stringify({state})});
+      if(r.status===409){payrollStatus('⚠ السيستم اتفضّى وبدأ من جديد — حدّث الصفحة');alert('بيانات الرواتب اتفضّت وبدأت من جديد. حدّث الصفحة قبل أي تعديل عشان ما ترجعش بيانات قديمة.');return}
       if(!r.ok)throw new Error(r.status);
       payrollStatus('اتحفظ على الموقع ✓ '+new Date().toLocaleTimeString('ar-KW'));
     }catch(e){payrollStatus('⚠ الحفظ على الموقع ما كملش — ما تقفلش، جرّب تاني');alert('الحفظ على الموقع ما كملش. ما تقفلش الصفحة وجرّب أي تعديل تاني.')}
@@ -115,9 +116,8 @@ async function init(){
       if(!state||!Array.isArray(state.employees))throw new Error('بيانات الرواتب اللي وصلت مش سليمة');
     }
     if(!state){
-      const sr=await fetch('seed.json');
-      if(!sr.ok)throw new Error('تعذر تحميل بيانات الرواتب');
-      const seed=await sr.json();state={employees:seed,movements:[],monthly:{}};localStorage.setItem('payroll-v1',JSON.stringify(state));
+      state={employees:[],movements:[],monthly:{},history:[],startMonth:'2026-12',months:['2026-12'],statementMonths:['2026-12'],settings:{},resetEpoch:1};
+      localStorage.setItem('payroll-v1',JSON.stringify(state));
     }
     normalizeState(state);curMonth=state.months[state.months.length-1];stmtEmp=state.employees[0]?.id;applySettings();renderNav();payrollBar();render();payrollAutoDaily();
   }catch(e){payrollLoadError('تعذر تحميل بيانات الرواتب من الموقع. اتأكد من النت وحاول تاني.')}
