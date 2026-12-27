@@ -953,11 +953,11 @@ function stmtPrintSheet(all){
   const cell=(k,m,r)=>k==='month'?`<td class="pname">${m.label}</td>`
     :k==='kashf'?`<td>${esc(r.kashf||'—')}</td>`
     :`<td class="${k==='cash'?'pcash':k==='totalDue'?'pdue':''} ${r[k]<0?'neg':''}">${fmt(r[k])}</td>`;
-  const totals={};for(const m of stmtVisibleMonths()){const r=all[m.key][stmtEmp];
+  const totals={};for(const m of stmtVisibleMonths()){const r=all[m.key]?.[stmtEmp]||{};
     for(const [k] of cols)if(k!=='month'&&k!=='kashf')totals[k]=(totals[k]||0)+(r[k]||0);}
   return `<div${cols.length>8?' class="landscape"':''}><h2>كشف حساب — ${esc(emp?emp.name:'')}</h2>
   <table class="printtable"><thead><tr>${cols.map(([k,l])=>`<th class="${k==='cash'?'pcash':''}">${l}</th>`).join('')}</tr></thead>
-  <tbody>${stmtVisibleMonths().map(m=>{const r=all[m.key][stmtEmp];return `<tr>${cols.map(([k])=>cell(k,m,r)).join('')}</tr>`}).join('')}</tbody>
+  <tbody>${stmtVisibleMonths().map(m=>{const r=all[m.key]?.[stmtEmp]||{};return `<tr>${cols.map(([k])=>cell(k,m,r)).join('')}</tr>`}).join('')}</tbody>
   <tfoot><tr>${cols.map(([k],i)=>i===0?'<td class="pname">الإجمالي</td>'
     :k==='month'||k==='kashf'?'<td></td>'
     :`<td class="${k==='cash'?'pcash':k==='totalDue'?'pdue':''}">${fmt(totals[k]||0)}</td>`).join('')}</tr></tfoot></table></div>`;
@@ -987,6 +987,7 @@ function stmtMovesPrint(){
   <tbody>${stmtMovesList().map(m=>`<tr><td>${esc(m.date)}</td><td class="pname">${esc(state.employees.find(e=>e.id===m.empId)?.name||'')}</td><td>${esc(m.type)}</td><td>${fmt(m.amount)}</td><td>${esc(m.note||'')}</td></tr>`).join('')||'<tr><td colspan="5">لا توجد حركات يومية في الفلتر الحالي</td></tr>'}</tbody></table>`;
 }
 function pgStatement(){
+  if(!state.employees.some(e=>e.id===stmtEmp))stmtEmp=state.employees[0]?.id;
   const all=computeAll(state);
   const tabs=`<div class="toolbar" style="margin-bottom:10px"><select class="tabselect" onchange="stmtTab=this.value;pgStatement()">
     <option value="account" ${stmtTab==='account'?'selected':''}>🧾 كشف الحساب</option>
@@ -1009,7 +1010,7 @@ function pgStatement(){
   <button class="ghost" onclick="stmtColsForm()">🖨 خانات الطباعة</button>
   <button class="ghost" onclick="window.print()">🖨 طباعة</button>${monthsBtn()}</div>
   <div class="tblwrap"><table><thead><tr><th>الشهر</th><th>رقم الكشف</th>${COLS.map(c=>`<th>${c[1]}</th>`).join('')}</tr></thead>
-  <tbody>${stmtVisibleMonths().map(m=>{const r=all[m.key][stmtEmp];return `<tr><td class="name">${m.label}</td><td>${esc(r.kashf||'—')}</td>${COLS.map(([k])=>`<td class="${payCellClass(k,r[k])}">${fmt(r[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
+  <tbody>${stmtEmp==null?`<tr><td colspan="${COLS.length+2}">لا يوجد موظفون بعد — ضيف موظف أو استورد إكسيل من صفحة الموظفين</td></tr>`:stmtVisibleMonths().map(m=>{const r=all[m.key]?.[stmtEmp]||{};return `<tr><td class="name">${m.label}</td><td>${esc(r.kashf||'—')}</td>${COLS.map(([k])=>`<td class="${payCellClass(k,r[k])}">${fmt(r[k])}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
   <div class="printsheet">${stmtPrintSheet(all)}</div>`;
 }
 
