@@ -129,9 +129,11 @@ function computeAll(state) {
 }
 function monthTotals(rows) {
   const t = {};
-  for (const r of Object.values(rows || {}))
+  for (const r of Object.values(rows || {})) {
+    if (r.traveling) continue; // المسافر ما يتجمعش في المجاميع
     for (const k of Object.keys(r))
-      if (typeof r[k] === 'number' && isFinite(r[k])) t[k] = (t[k] || 0) + r[k];
+      if (typeof r[k] === 'number' && isFinite(r[k]) && r[k] > 0) t[k] = (t[k] || 0) + r[k]; // السالب ما يتجمعش
+  }
   return t;
 }
 if (typeof module !== 'undefined') module.exports = { MONTHS, MOVE_TYPES, computeAll, monthTotals, monthsOf, statementMonthsOf, autoMonthKeys, statementMonthKeys, calcMonthKeys, currentYm, makeMonth, normalizeState, LEGACY_KEYS };
