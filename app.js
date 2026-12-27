@@ -857,12 +857,26 @@ function loanMonthPrint(){
   <tbody>${list.map(r=>`<tr><td class="pname">${esc(r.name)}</td><td class="pdue">${fmt(r.totalDue)}</td><td>${fmt(r.loanRemaining)}</td><td class="pblank"></td></tr>`).join('')||'<tr><td colspan="4">لا يوجد موظفون عليهم سلفة في الشهر ده</td></tr>'}</tbody>
   <tfoot><tr><td class="pname">الإجمالي</td><td class="pdue">${fmt(list.reduce((a,r)=>a+r.totalDue,0))}</td><td>${fmt(list.reduce((a,r)=>a+r.loanRemaining,0))}</td><td class="pblank"></td></tr></tfoot></table>`;
 }
-function loanSummaryPrint(){
+/* طباعة السلف بطريقتين: الأولى الاسم وإجمالي السلف والمدفوع والباقي بس،
+   والتانية الاسم والباقي وتوقيع الموظف (خانة فاضية للتوقيع) */
+function loanSummaryPrint(mode){
   const list=loanVisible();
+  const t=list.reduce((a,r)=>({taken:a.taken+r.taken,paid:a.paid+r.paid,remaining:a.remaining+r.remaining}),{taken:0,paid:0,remaining:0});
+  if(mode==='sign'){
+    return `<h2>السلف — توقيع الموظف</h2>
+    <table class="printtable"><thead><tr><th>الاسم</th><th>الباقي</th><th>توقيع الموظف</th></tr></thead>
+    <tbody>${list.map(r=>`<tr><td class="pname">${esc(r.name)}</td><td>${fmt(r.remaining)}</td><td class="pblank"></td></tr>`).join('')||'<tr><td colspan="3">لا يوجد موظفون أخدوا سلف في الفلتر الحالي</td></tr>'}</tbody>
+    <tfoot><tr><td class="pname">الإجمالي (${list.length} موظف)</td><td>${fmt(t.remaining)}</td><td class="pblank"></td></tr></tfoot></table>`;
+  }
   return `<h2>السلف</h2>
-  <table class="printtable"><thead><tr><th>الاسم</th><th>القسم</th><th>عدد السلف</th><th>إجمالي السلف</th><th>إجمالي المدفوع (يخصم)</th><th>الباقي</th><th>آخر سلفة</th></tr></thead>
-  <tbody>${list.map(r=>`<tr><td class="pname">${esc(r.name)}</td><td>${esc(r.dept)}</td><td>${r.count}</td><td>${fmt(r.taken)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.remaining)}</td><td>${esc(r.lastLoan||'—')}</td></tr>`).join('')||'<tr><td colspan="7">لا يوجد موظفون أخدوا سلف في الفلتر الحالي</td></tr>'}</tbody>
-  <tfoot>${loanTotalsHtml()}</tfoot></table>`;
+  <table class="printtable"><thead><tr><th>الاسم</th><th>إجمالي السلف</th><th>المدفوع</th><th>الباقي</th></tr></thead>
+  <tbody>${list.map(r=>`<tr><td class="pname">${esc(r.name)}</td><td>${fmt(r.taken)}</td><td>${fmt(r.paid)}</td><td>${fmt(r.remaining)}</td></tr>`).join('')||'<tr><td colspan="4">لا يوجد موظفون أخدوا سلف في الفلتر الحالي</td></tr>'}</tbody>
+  <tfoot><tr><td class="pname">الإجمالي (${list.length} موظف)</td><td>${fmt(t.taken)}</td><td>${fmt(t.paid)}</td><td>${fmt(t.remaining)}</td></tr></tfoot></table>`;
+}
+function printLoans(mode){
+  const p=document.querySelector('.printsheet');
+  if(p)p.innerHTML=loanSummaryPrint(mode);
+  window.print();
 }
 function updateLoanMonthRows(){
   const b=$('#loanMonthRows');if(b)b.innerHTML=loanMonthRowsHtml();
@@ -884,7 +898,8 @@ function pgLoans(){
   }
   $('#main').innerHTML=`${loanTabsHtml()}
   <div class="toolbar"><input placeholder="ابحث بالاسم…" value="${esc(search)}" oninput="search=this.value;updateLoanRows()">
-  <button class="ghost" onclick="window.print()">🖨 طباعة</button>${clearAllBtn('loans')}</div>
+  <button class="ghost" onclick="printLoans('summary')">🖨 طباعة السلف</button>
+  <button class="ghost" onclick="printLoans('sign')">🖨 طباعة توقيع الموظف</button>${clearAllBtn('loans')}</div>
   <div class="cards" id="loanCards">${loanCardsHtml()}</div>
   <div class="tblwrap"><table><thead><tr>${fbtn('loans','name','الاسم')}${fbtn('loans','dept','القسم')}${fbtn('loans','count','عدد السلف')}${fbtn('loans','taken','إجمالي السلف')}${fbtn('loans','paid','إجمالي المدفوع (يخصم)')}${fbtn('loans','remaining','الباقي')}${fbtn('loans','lastLoan','آخر سلفة')}</tr></thead>
   <tbody id="loanRows">${loanRowsHtml()}</tbody>
@@ -1051,7 +1066,7 @@ const I18N={
 'رقم الكشف':'Statement no.','ملاحظات':'Notes','بدون كشف':'No statement','كل الكشوف':'All statements','كشوف رقم':'Statements','كشف رقم':'Statement','كشف':'Statement',
 'مجاميع الكشوف':'Statement totals','عدد الموظفين':'Employees','المجموع (باقي ما له + بنك)':'Total (remaining due + bank)','بنك':'Bank',
 'رواتب شهر':'Payroll of','لا يوجد موظفون في الفلتر الحالي':'No employees in the current filter','فلتر مداوم / مسافر':'Present / traveling filter','مداوم / مسافر':'Present / traveling',
-'ما فيش تغيير يتحفظ':'No change to save','طباعة':'Print','الإجمالي':'Total','الاسم':'Name','د.ك':'KWD','تجريبي':'Demo','موظف':'employee','شهر':'month',
+'ما فيش تغيير يتحفظ':'No change to save','طباعة':'Print','طباعة السلف':'Print loans','طباعة توقيع الموظف':'Print employee signature','توقيع الموظف':'Employee signature','المدفوع':'Paid','السلف — توقيع الموظف':'Loans — employee signature','الإجمالي':'Total','الاسم':'Name','د.ك':'KWD','تجريبي':'Demo','موظف':'employee','شهر':'month',
 'السلفة وإجمالي ما له بالشهر':'Loan & total due by month','السلفة وإجمالي ما له':'Loan & total due','السلفة اللي عليه':'Outstanding loan',
 'إجمالي السلف':'Total loans','إجمالي المدفوع (يخصم)':'Total paid (deduct)','إجمالي المدفوع':'Total paid','الباقي':'Remaining','عدد السلف':'Loans count','آخر سلفة':'Last loan',
 'موظفون أخدوا سلف':'Employees who took loans','اضغط لعرض تفاصيل سلف الموظف':'Click to show employee loan details',
