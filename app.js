@@ -681,10 +681,10 @@ function savePayEdit(empId){
 /* مجاميع كل كشف: باقي ما له وبنك الموظفين اللي عليه ومجموعهم */
 function kashfSummary(rows){
   const groups={};
-  for(const e of state.employees){if(!empActiveIn(e,curMonth))continue;const r=rows[e.id];
+  for(const e of state.employees){if(!empActiveIn(e,curMonth))continue;const r=rows[e.id];if(r.traveling)continue;
     const key=r.kashf?String(r.kashf):'__none';
     groups[key]=groups[key]||{count:0,cash:0,bank:0};
-    groups[key].count++;groups[key].cash+=r.cash||0;groups[key].bank+=r.bank||0;}
+    groups[key].count++;groups[key].cash+=Math.max(0,r.cash||0);groups[key].bank+=Math.max(0,r.bank||0);}
   const keys=Object.keys(groups).sort((a,b)=>a==='__none'?1:b==='__none'?-1:(parseFloat(a)-parseFloat(b))||String(a).localeCompare(String(b)));
   if(!keys.length)return '';
   return `<div class="panel kashfpanel"><h2 style="font-size:17px;margin:0 0 8px">🧾 مجاميع الكشوف — ${curMonthObj().label}</h2>
@@ -954,7 +954,7 @@ function stmtPrintSheet(all){
     :k==='kashf'?`<td>${esc(r.kashf||'—')}</td>`
     :`<td class="${k==='cash'?'pcash':k==='totalDue'?'pdue':''} ${r[k]<0?'neg':''}">${fmt(r[k])}</td>`;
   const totals={};for(const m of stmtVisibleMonths()){const r=all[m.key]?.[stmtEmp]||{};
-    for(const [k] of cols)if(k!=='month'&&k!=='kashf')totals[k]=(totals[k]||0)+(r[k]||0);}
+    for(const [k] of cols)if(k!=='month'&&k!=='kashf'&&!r.traveling)totals[k]=(totals[k]||0)+Math.max(0,r[k]||0);}
   return `<div${cols.length>8?' class="landscape"':''}><h2>كشف حساب — ${esc(emp?emp.name:'')}</h2>
   <table class="printtable"><thead><tr>${cols.map(([k,l])=>`<th class="${k==='cash'?'pcash':''}">${l}</th>`).join('')}</tr></thead>
   <tbody>${stmtVisibleMonths().map(m=>{const r=all[m.key]?.[stmtEmp]||{};return `<tr>${cols.map(([k])=>cell(k,m,r)).join('')}</tr>`}).join('')}</tbody>
